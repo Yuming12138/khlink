@@ -29,18 +29,24 @@ class DirectPairs {
     const temp = `${this.file}.${process.pid}.tmp`;
     fs.writeFileSync(temp, JSON.stringify(value)); fs.renameSync(temp, this.file);
   }
-  list() { return this.read().pairs.map(({ deviceId, name, pairedAt, lastSeenAt }) => ({ deviceId, name, pairedAt, lastSeenAt })); }
+  list() { return this.read().pairs.map(({ deviceId, name, pairedAt, lastSeenAt, client }) => ({ deviceId, name, pairedAt, lastSeenAt, ...(client ? { client } : {}) })); }
   get(deviceId) {
     const row = this.read().pairs.find((entry) => entry.deviceId === deviceId);
     if (!row) return null;
-    try { return { deviceId: row.deviceId, name: row.name, key: this.unprotect(row.key) }; } catch { return null; }
+    try { return { deviceId: row.deviceId, name: row.name, key: this.unprotect(row.key), ...(row.client ? { client: row.client } : {}) }; } catch { return null; }
   }
-  remember({ deviceId, name, key }) {
+  remember({ deviceId, name, key, client }) {
     const value = this.read(); const now = Date.now();
     const previous = value.pairs.find((entry) => entry.deviceId === deviceId);
-    const row = { deviceId, name: String(name || '手机').slice(0, 120), key: this.protect(key), pairedAt: previous?.pairedAt || now, lastSeenAt: now };
-    value.pairs = [row, ...value.pairs.filter((entry) => entry.deviceId !== deviceId)].slice(0, MAX_PAIRS);
+    const row = { deviceId, name: String(name || '手机').slice(0, 120), key: this.protect(key), pairedAt: previous?.pairedAt || now,
+      lastSeenAt: now, ...(client === 'safari' ? { client } : {}) };
+    value.pairs = [row, ...value.pairs.filter((entry) => entry.deviceId !== deviceId && !(client === 'safari' && entry.client === 'safari'))].slice(0, MAX_PAIRS);
     this.write(value);
+  }
+  forgetSafari(deviceId) {
+    const value = this.read();
+    const kept = value.pairs.filter((row) => row.deviceId !== deviceId || row.client !== 'safari');
+    if (kept.length !== value.pairs.length) this.write({ ...value, pairs: kept });
   }
   setPort(port) { const value = this.read(); if (value.port !== port) { value.port = port; this.write(value); } }
   port() { return this.read().port; }
@@ -85,7 +91,7 @@ class DirectResume {
     if (frame?.v !== 1 || frame.kind !== 'direct.resume' || !/^[a-f0-9-]{36}$/i.test(frame.id || '') || !/^[a-f0-9-]{36}$/i.test(frame.deviceId || '')) return;
     // Unknown phones get no answer at all: the port tells nothing to a scan.
     const pair = this.hub.pairs.get(frame.deviceId);
-    if (!pair) return;
+    if (!pair || pair.client === 'safari') return;
     let request;
     try { request = decryptJson(pair.key, { ...frame, threadId: null }); } catch { return; }
     for (const [id, at] of this.seen) if (now - at > REQUEST_AGE_MS * 2) this.seen.delete(id);

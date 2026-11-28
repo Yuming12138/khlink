@@ -117,7 +117,7 @@ class DirectHistory {
     }
     return changes;
   }
-  async get(route, key) {
+  async get(route, key, { textOnly = false } = {}) {
     await this.ready;
     const url = new URL(route, 'http://localhost');
     const limit = Math.max(1, Math.min(100, Number(url.searchParams.get('limit')) || 30));
@@ -137,7 +137,14 @@ class DirectHistory {
         .sort((a, b) => after === null ? b.itemOrder - a.itemOrder : a.itemOrder - b.itemOrder);
     }
     const items = rows.slice(0, limit).map(({ savedAt, ...row }) => {
-      const value = decryptJson(this.config.accountKey, { ...row, kind, threadId: threadId || row.id });
+      let value = decryptJson(this.config.accountKey, { ...row, kind, threadId: threadId || row.id });
+      if (textOnly && kind === 'history.item') {
+        // The browser preview doesn't render attachments or tool snapshots.
+        // Avoid spending the socket's entire frame budget on embedded images.
+        const display = ['userMessage', 'agentMessage', 'user_message', 'assistant_message', 'plan', 'error'].includes(value.type);
+        const text = display && typeof value.text === 'string' ? value.text : '';
+        value = { type: value.type, text: text.slice(0, 16000), truncated: Boolean(value.truncated) || text.length > 16000 };
+      }
       return { ...row, ...encryptJson(key, kind, threadId || row.id, row.id, value) };
     });
     return { items, hasMore: rows.length > limit };

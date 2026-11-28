@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>khLink · iPhone 网页版</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="sodium.js"></script>
+  <script defer src="sodium-wrapper.js"></script>
+  <script type="module" src="app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="bar-inner">
+      <a class="wordmark" href="/khlink/web/" aria-label="khLink 网页版"><span class="mark" aria-hidden="true">k</span>khLink</a>
+      <span class="edition">iPhone 网页版</span>
+      <button id="leave" type="button" class="text-button" hidden>退出此设备</button>
+    </div>
+  </header>
+  <main class="shell">
+    <section id="connection" class="connection" aria-label="电脑连接">
+      <span id="connection-light" class="connection-light" aria-hidden="true"></span>
+      <div><span class="overline">电脑连接</span><p id="connection-message" role="status">正在加载…</p></div>
+      <button id="retry" type="button" class="secondary" hidden>重连</button>
+    </section>
+    <section id="welcome" class="empty card" hidden>
+      <h1>把电脑上的 Codex 带到手机上</h1>
+      <p>在 Windows 版 khLink 里点「iPhone 网页版」，然后用 iPhone 自带的相机扫描电脑显示的二维码。</p>
+      <p>无需安装手机 App。使用时请保持电脑开机联网。</p>
+    </section>
+    <section id="sessions" hidden>
+      <div class="section-heading">
+        <div><p class="overline">Codex · 此电脑</p><h1>会话</h1></div>
+        <button id="refresh" class="secondary" type="button">刷新</button>
+      </div>
+      <p id="list-note" class="note" role="status"></p>
+      <ul id="thread-list" class="thread-list" aria-label="Codex 会话"></ul>
+    </section>
+    <section id="conversation" hidden>
+      <button id="back" class="text-button back" type="button">← 所有会话</button>
+      <div class="section-heading conversation-heading">
+        <div><p class="overline" id="thread-state">Codex</p><h1 id="thread-title"></h1></div>
+        <button id="reload-thread" class="secondary" type="button">刷新</button>
+      </div>
+      <div id="approvals" aria-label="待处理请求"></div>
+      <ol id="messages" class="messages" aria-label="最近消息"></ol>
+      <p id="history-note" class="note" role="status"></p>
+      <form id="composer" class="composer">
+        <label for="draft">继续这条会话</label>
+        <textarea id="draft" rows="2" maxlength="6000" placeholder="输入给 Codex 的消息" required></textarea>
+        <div class="composer-foot">
+          <span id="send-note" role="status"></span>
+          <button id="send" type="submit" disabled>发送</button>
+        </div>
+      </form>
+    </section>
+    <noscript>此网页需要 JavaScript 才能和电脑配对及解密消息。</noscript>
+  </main>
+</body>
+</html>

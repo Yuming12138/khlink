@@ -10,6 +10,7 @@ const { DirectSignaling, usableAddresses } = require('./direct-signaling');
 const { DirectPairs, DirectResume } = require('./direct-resume');
 const { encodeCompactOffer } = require('./direct-compact');
 const { DirectTunnel } = require('./direct-tunnel');
+const { iphonePairingUrl } = require('./iphone-web');
 
 const RESUME_OFFER_MS = 60_000;
 const RESUME_AGE_MS = 120_000;
@@ -42,8 +43,11 @@ class DirectHub {
   // mode. The cross-network tunnel, once opened, stays up for them as well,
   // also across a connector restart: the new connector takes it over.
   async syncResume() {
-    if (this.connector.config.directOnly && this.pairs.list().length) {
-      try { await this.resume.start(); } catch (error) { this.connector.log?.(error); }
+    const pairs = this.pairs.list();
+    if (this.connector.config.directOnly && pairs.length) {
+      if (pairs.some((pair) => pair.client !== 'safari')) {
+        try { await this.resume.start(); } catch (error) { this.connector.log?.(error); }
+      } else this.resume.stop();
       try { await this.tunnel.reattach?.(); } catch (error) { this.connector.log?.(error); }
     } else { this.resume.stop(); if (!this.pairingInProgress()) this.tunnel.stop(); }
   }
@@ -53,7 +57,8 @@ class DirectHub {
     const session = this.session;
     return { mode: this.connector.config.directOnly ? 'direct' : 'server', connected: this.connected,
       id: session?.id, status: session?.status || 'idle', expiresAt: session?.expiresAt,
-      payload: session?.resumeDeviceId ? undefined : session?.payload, phoneName: session?.name, stun: session?.stun, singleScan: Boolean(session?.signaling), error: session?.error,
+      payload: session?.resumeDeviceId ? undefined : session?.payload, phoneName: session?.name, stun: session?.stun,
+      client: session?.client, singleScan: session?.client === 'safari' || Boolean(session?.signaling), error: session?.error,
       resuming: Boolean(session?.resumeDeviceId && !session.authenticated), pairedPhones: this.pairs.list().map(({ name, lastSeenAt }) => ({ name, lastSeenAt })),
       tunnel: Boolean(session?.tunnelHost), tunnelAvailable: this.tunnel.available, transport: session?.channel?.transport || (session?.authenticated ? 'webrtc' : undefined) };
   }
@@ -92,9 +97,12 @@ class DirectHub {
       const args = body ? JSON.parse(body) : {};
       let value;
       if (req.method === 'GET' && req.url === '/status') value = this.status();
-      else if (req.method === 'POST' && req.url === '/offer') value = await this.offer(args.stun !== false);
+      else if (req.method === 'POST' && req.url === '/offer') value = args.client === 'safari' ? await this.offerSafari() : await this.offer(args.stun !== false);
       else if (req.method === 'POST' && req.url === '/answer') value = await this.answer(args.payload);
-      else if (req.method === 'POST' && req.url === '/cancel') { await this.end('idle'); value = this.status(); }
+      else if (req.method === 'POST' && req.url === '/cancel') {
+        if (this.session?.client === 'safari' && this.session.deviceId) this.pairs.forgetSafari(this.session.deviceId);
+        await this.end('idle'); await this.syncResume(); value = this.status();
+      }
       else if (req.method === 'POST' && req.url === '/server') { await this.connector.setDirectMode(false); await this.end('idle'); this.pairs.clear(); await this.syncResume(); value = this.status(); }
       else if (req.method === 'POST' && req.url === '/forget') { this.pairs.clear(); await this.syncResume(); value = this.status(); }
       else { res.writeHead(404); value = { error: '未知的控制请求' }; }
@@ -166,9 +174,28 @@ class DirectHub {
     } catch (error) { if (generation === this.generation) await this.end('failed', error.message); throw error; }
     finally { this.creating = false; }
   }
+  async offerSafari() {
+    if (this.creating) throw new Error('正在生成连接码，请稍候');
+    if (!this.tunnel.available) throw new Error('缺少 Safari 临时通道组件，请重新安装 khLink 桌面端');
+    this.creating = true;
+    const generation = ++this.generation;
+    try {
+      await this.end('idle', undefined, false);
+      if (generation !== this.generation) throw new Error('配对已取消');
+      const session = { id: crypto.randomUUID(), key: crypto.randomBytes(32).toString('base64'),
+        client: 'safari', status: 'gathering', expiresAt: Date.now() + 5 * 60_000, seen: new Set(), sequence: 0 };
+      this.session = session;
+      session.tunnelHost = await this.tunnel.start();
+      if (this.session !== session) throw new Error('配对已取消');
+      session.payload = iphonePairingUrl(session.tunnelHost, { ...session, pcId: this.connector.config.deviceId });
+      session.status = 'waiting';
+      return this.status();
+    } catch (error) { if (generation === this.generation) await this.end('failed', error.message); throw error; }
+    finally { this.creating = false; }
+  }
   async answer(payload) {
     const session = this.session;
-    if (!session || session.status !== 'waiting' || Date.now() > session.expiresAt) throw new Error('电脑连接码已过期，请重新生成');
+    if (!session || session.client === 'safari' || session.status !== 'waiting' || Date.now() > session.expiresAt) throw new Error('电脑连接码已过期，请重新生成');
     const answer = decodeQr(payload, 'answer');
     if (answer.id !== session.id || !verifyAnswer(session.key, answer)) throw new Error('手机确认码与本次电脑连接码不匹配');
     if (session.resumeDeviceId && answer.deviceId !== session.resumeDeviceId) throw new Error('手机确认码与配对记录不匹配');
@@ -185,7 +212,7 @@ class DirectHub {
   async authenticate(session) {
     // Save the pairing before the session counts as connected: the welcome
     // must be the first frame the phone sees, ahead of any presence tick.
-    try { this.pairs.remember({ deviceId: session.deviceId, name: session.name, key: session.key }); await this.syncResume(); }
+    try { this.pairs.remember({ deviceId: session.deviceId, name: session.name, key: session.key, client: session.client }); await this.syncResume(); }
     catch (error) { this.connector.log?.(error); }
     // The phone's first message can arrive while this side still reports the
     // channel as connecting; a welcome sent then would be dropped.
@@ -206,6 +233,7 @@ class DirectHub {
    * trusted until the first frame opens with the right key.
    */
   acceptTunnel(target, channel, control) {
+    const safari = Boolean(control.web);
     let handler;
     const framed = new FramedChannel(channel, (raw) => handler(raw).catch((error) => { control.reject(); this.connector.log?.(error); }), () => control.reject());
     const authenticated = (session) => {
@@ -219,7 +247,7 @@ class DirectHub {
         const frame = JSON.parse(raw);
         if (frame.v !== 1 || frame.kind !== 'direct.resume' || !UUID.test(frame.id || '') || !UUID.test(frame.deviceId || '')) throw new Error('无效的重连请求');
         const pair = this.pairs.get(frame.deviceId);
-        if (!pair) throw new Error('未配对的手机');
+        if (!pair || (pair.client === 'safari') !== safari) throw new Error('未配对的手机');
         const request = decryptJson(pair.key, { ...frame, threadId: null });
         const now = Date.now();
         for (const [id, at] of this.tunnelSeen) if (now - at > RESUME_AGE_MS * 2) this.tunnelSeen.delete(id);
@@ -227,10 +255,11 @@ class DirectHub {
         this.tunnelSeen.set(frame.id, now);
         if (!this.connector.config.directOnly || request.pcId !== this.connector.config.deviceId) throw new Error('电脑已不在直连模式');
         const current = this.session;
+        if (current?.client === 'safari' && !current.authenticated && current.status === 'waiting' && now < current.expiresAt) throw new Error('电脑正在显示新的连接码');
         if (current?.authenticated && current.deviceId !== pair.deviceId && now - (current.lastReceived || 0) < 20_000) throw new Error('电脑正在和另一台手机直连');
         await this.end('idle');
         const session = { id: crypto.randomUUID(), key: pair.key, deviceId: pair.deviceId, name: pair.name, status: 'connecting',
-          expiresAt: now + RESUME_OFFER_MS, seen: new Set(), sequence: 0, resumeDeviceId: pair.deviceId, channel, framed };
+          client: pair.client, tunnelHost: this.tunnel.host, expiresAt: now + RESUME_OFFER_MS, seen: new Set(), sequence: 0, resumeDeviceId: pair.deviceId, channel, framed };
         this.session = session;
         authenticated(session);
         await this.authenticate(session);
@@ -239,7 +268,8 @@ class DirectHub {
     }
     handler = async (raw) => {
       const session = this.session;
-      if (!session || session.id !== target || session.authenticated || !['waiting', 'connecting'].includes(session.status) || Date.now() > session.expiresAt) throw new Error('连接码已失效');
+      if (!session || session.id !== target || (session.client === 'safari') !== safari || session.authenticated
+        || !((session.status === 'waiting') || (!safari && session.status === 'connecting')) || Date.now() > session.expiresAt) throw new Error('连接码已失效');
       const frame = JSON.parse(raw);
       if (frame.kind !== 'direct.hello' || typeof frame.id !== 'string' || frame.id.length > 100) throw new Error('直连配对认证失败');
       const payload = decryptJson(session.key, frame);
@@ -248,7 +278,7 @@ class DirectHub {
       session.status = 'connecting';
       await this.connector.setDirectMode(true);
       if (this.session !== session) return;
-      session.deviceId = payload.deviceId; session.name = String(payload.name || '手机').slice(0, 120);
+      session.deviceId = payload.deviceId; session.name = safari ? 'iPhone · Safari' : String(payload.name || '手机').slice(0, 120);
       session.seen.add(frame.id);
       // The tunnel won: WebRTC for this QR is no longer needed.
       const peer = session.peer; session.peer = null; session.signaling?.close();
@@ -271,6 +301,10 @@ class DirectHub {
     }
     session.lastReceived = Date.now();
     if (frame.kind === 'direct.ping') { this.send('direct.pong', null, { sentAt: payload.sentAt }); return; }
+    if (frame.kind === 'direct.goodbye' && session.client === 'safari') {
+      this.pairs.forgetSafari(session.deviceId);
+      await this.end('idle'); await this.syncResume(); return;
+    }
     if (frame.kind === 'direct.request') {
       let result;
       try {
@@ -278,8 +312,9 @@ class DirectHub {
           entitlements: [], effectiveEntitlement: { source: 'direct', canWrite: true }, devices: [
             { id: this.connector.config.deviceId, name: this.connector.config.deviceName, type: 'connector', revokedAt: null },
             { id: session.deviceId, name: session.name, type: 'android', revokedAt: null }] };
+        else if (session.client === 'safari' && payload.path === '/web/codex/approvals') result = { items: this.connector.pendingCodexApprovals?.() || [] };
         else if (payload.path.startsWith('/api/v2/events?')) result = { items: [] };
-        else result = await this.connector.directHistory.get(payload.path, session.key);
+        else result = await this.connector.directHistory.get(payload.path, session.key, { textOnly: session.client === 'safari' });
         this.send('direct.response', null, { requestId: payload.requestId, ok: true, result });
       } catch (error) { this.send('direct.response', null, { requestId: payload.requestId, ok: false, error: error.message }); }
       return;
@@ -306,7 +341,7 @@ class DirectHub {
       if (session.channel?.transport === 'tunnel') session.channel.close();
       await session.peer?.close().catch(() => {});
     }
-    if (status !== 'idle') this.session = { status, error, expiresAt: Infinity };
+    if (status !== 'idle') this.session = { status, error, client: session?.client, expiresAt: Infinity };
   }
   async close() {
     clearInterval(this.timer); await this.end('idle'); this.resume.stop();

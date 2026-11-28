@@ -3035,6 +3035,14 @@ class Connector {
     return cached ? publicThreadSettings(cached) : null;
   }
 
+  pendingCodexApprovals() {
+    return Array.from(this.codex?.serverRequests?.values() || []).slice(-30).map((message) => ({
+      threadId: message.params?.threadId || null, rpcId: String(message.id), method: message.method,
+      request: describeApproval(message.method, message.params, this.codexItems?.get(String(message.params?.itemId))),
+      expiresAt: 0,
+    }));
+  }
+
   onApproval(message) {
     const threadId = message.params?.threadId || null;
     const request = describeApproval(message.method, message.params, this.codexItems?.get(String(message.params?.itemId)));

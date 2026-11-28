@@ -3,6 +3,7 @@ const path = require('node:path');
 const http = require('node:http');
 const { spawn, execFile } = require('node:child_process');
 const { WebSocketServer } = require('ws');
+const { webOrigin, webSocketTarget, serveIphoneWeb } = require('./iphone-web');
 const { Event } = require('werift');
 
 // Cross-network direct connections. Phones on mobile data sit behind a
@@ -157,17 +158,19 @@ class DirectTunnel {
   async listen(port = 0) {
     if (this.server) return;
     const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
-    const server = http.createServer((req, res) => { res.writeHead(404); res.end(); });
+    const origin = () => webOrigin(this.host) || `http://127.0.0.1:${server.address()?.port}`;
+    const server = http.createServer((req, res) => serveIphoneWeb(req, res, origin()));
     server.on('upgrade', (req, socket, head) => {
       const match = /^\/khlink\/(resume|[a-f0-9-]{36})$/i.exec(String(req.url || '').split('?')[0]);
-      if (!match || this.pending >= MAX_PENDING) { socket.destroy(); return; }
-      wss.handleUpgrade(req, socket, head, (ws) => this.connection(ws, match[1].toLowerCase()));
+      const webTarget = webSocketTarget(req, origin());
+      if ((!match && !webTarget) || this.pending >= MAX_PENDING) { socket.destroy(); return; }
+      wss.handleUpgrade(req, socket, head, (ws) => this.connection(ws, webTarget || match[1].toLowerCase(), Boolean(webTarget)));
     });
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
     this.server = server; this.wss = wss;
   }
 
-  connection(ws, target) {
+  connection(ws, target, web = false) {
     console.log(`[fengzhu-connect] direct tunnel connection (${target === 'resume' ? 'resume' : 'pairing'})`);
     this.pending++;
     let settled = false;
@@ -176,7 +179,7 @@ class DirectTunnel {
     const timer = setTimeout(() => { settle(); channel.close(); }, HELLO_TIMEOUT_MS);
     ws.once('close', settle);
     // The hub calls `authenticated` once the first frame opened with the key.
-    try { this.accept(target, channel, { authenticated: settle, reject: () => { settle(); channel.close(); } }); }
+    try { this.accept(target, channel, { web, authenticated: settle, reject: () => { settle(); channel.close(); } }); }
     catch { settle(); channel.close(); }
   }
 

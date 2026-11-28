@@ -51,6 +51,7 @@
           <div class="connection-modes" role="group" aria-label="连接方式">
             <button id="account-mode-button" class="mode-option" aria-pressed="true"><strong>账户连接</strong><span>两端登录同一账户</span></button>
             <button id="direct-button" class="mode-option" aria-pressed="false"><strong>二维码直连</strong><span>无需账户，设备直接通信</span></button>
+            <button id="iphone-button" class="mode-option iphone-option"><strong>iPhone 网页版</strong><span>用 iPhone 相机扫码，Safari 直接打开</span></button>
           </div>
           <p id="device-hint" class="device-hint">电脑和手机使用同一 khLink 账号登录。</p>
           <div id="device-list" class="device-list weui-cells"></div>
@@ -229,15 +230,16 @@
       <h3 id="direct-title">二维码直连</h3>
       <p id="direct-mode-note" class="subtle">手机扫码后自动连接，完成认证前保留当前账户连接。</p>
       <ol class="direct-steps" aria-label="直连步骤"><li id="direct-step-1">1. 手机扫码</li><li id="direct-step-2">2. 自动连接</li><li id="direct-step-3">3. 连接完成</li></ol>
-      <label class="direct-option"><input id="direct-stun" type="checkbox"> 手机和电脑不在同一 Wi-Fi／热点</label>
-      <p class="subtle direct-network-note">不在同一网络时经 Cloudflare 临时通道转发：内容端到端加密，不经过 khLink 服务器，也不暴露电脑的公网地址。</p>
+      <label id="direct-android-option" class="direct-option"><input id="direct-stun" type="checkbox"> 手机和电脑不在同一 Wi-Fi／热点</label>
+      <p id="direct-android-network" class="subtle direct-network-note">不在同一网络时经 Cloudflare 临时通道转发：内容端到端加密，不经过 khLink 服务器，也不暴露电脑的公网地址。</p>
+      <p id="direct-iphone-network" class="subtle direct-network-note hidden">iPhone 网页版通过 Cloudflare 临时通道连接。不用安装手机 App；请让电脑保持开机联网。</p>
       <p class="subtle direct-network-note">电脑已登录账户时，直连期间账户连接在后台待命，只保持在线、不同步内容；直连连不上时，手机改用账号登录即可经服务器连回。</p>
       <div class="direct-columns">
         <div><h4>手机扫描电脑连接码</h4><div id="direct-qr" class="direct-qr"><span class="subtle">点击下方按钮生成连接码</span></div><p id="direct-countdown" class="subtle"></p><button id="direct-generate" class="primary wide">生成电脑连接码</button></div>
         <div class="direct-answer-panel">
-          <h4>手机一扫，自动连接</h4>
-          <p class="subtle">打开手机 khLink，扫描左侧二维码。手机会自动完成握手，连接成功后两端显示在线。</p>
-          <p class="subtle">同一 Wi-Fi／热点可完全离线连接。请使用手机端 0.1.189 或更新版本。</p>
+          <h4 id="direct-how-title">手机一扫，自动连接</h4>
+          <p class="subtle" id="direct-how-text">打开手机 khLink，扫描左侧二维码。手机会自动完成握手，连接成功后两端显示在线。</p>
+          <p class="subtle" id="direct-how-note">同一 Wi-Fi／热点可完全离线连接。请使用手机端 0.1.189 或更新版本。</p>
           <details id="direct-advanced"><summary>无法扫码时复制连接信息</summary>
           <button id="direct-copy" class="link wide" disabled>复制电脑连接信息</button>
           </details>

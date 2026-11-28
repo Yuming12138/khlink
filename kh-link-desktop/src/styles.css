@@ -80,6 +80,7 @@ button:disabled { cursor: not-allowed; opacity: .58; }
 .mode-option strong { font-size: 13px; }
 .mode-option span { margin-top: 5px; color: var(--muted); font-size: 11px; }
 .mode-option[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.iphone-option { grid-column: 1 / -1; }
 .membership-panel .subtle { line-height: 1.5; margin: 6px 0 12px; }
 #membership-details { margin-top: 6px; }
 #sheet-account-connect { margin: 10px 0; }

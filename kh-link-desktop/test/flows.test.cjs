@@ -333,6 +333,23 @@ test('a phone answer arriving automatically refreshes the desktop and keeps acco
   await a.run('closeDirect()'); assert.equal(a.calls.includes('direct_cancel'), false);
 });
 
+test('the iPhone entry requests a browser invitation and keeps the Android UI separate', async () => {
+  let args;
+  const a = app({ direct_begin: (value) => {
+    args = value;
+    return { mode: 'server', status: 'waiting', client: 'safari', singleScan: true, id: 'web-offer',
+      payload: 'https://test.trycloudflare.com/khlink/web/#v=1', expiresAt: Date.now() + 300000, qrSvg: '<svg/>' };
+  } });
+  await a.run('load()'); await a.run('openDirect("safari")');
+  assert.ok(a.elements.has('iphone-button'));
+  assert.equal(args.client, 'safari'); assert.equal(args.stun, false);
+  assert.equal(a.elements.get('direct-title').textContent, 'iPhone 网页版');
+  assert.match(a.elements.get('direct-how-text').textContent, /自带的「相机」.*Safari/);
+  assert.equal(a.elements.get('direct-android-option').classList.contains('hidden'), true);
+  assert.equal(a.elements.get('direct-copy').disabled, false);
+  assert.equal(a.elements.get('account-mode-button').attrs['aria-pressed'], 'true');
+});
+
 test('closing before the next UI poll preserves a phone that has just connected', async () => {
   let connected = false;
   const a = app({ direct_status: () => connected ? { mode: 'direct', status: 'connected', connected: true }

@@ -1645,7 +1645,7 @@ fn activate_account_connector() -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn direct_begin(state: State<'_, AppState>, stun: bool) -> Result<Value, String> {
+async fn direct_begin(state: State<'_, AppState>, stun: bool, client: Option<String>) -> Result<Value, String> {
     let shared = state.0.clone();
     run_blocking(move || {
         let config_path = connector_config_path()?;
@@ -1662,7 +1662,13 @@ async fn direct_begin(state: State<'_, AppState>, stun: bool) -> Result<Value, S
         start_connector_task()?;
         let deadline = Instant::now() + Duration::from_secs(20);
         while !connector_is_running() && Instant::now() < deadline { std::thread::sleep(Duration::from_millis(200)); }
-        with_direct_qr(direct_request("POST", "/offer", Some(json!({ "stun": stun })))?)
+        let safari = client.as_deref() == Some("safari");
+        let value = direct_request("POST", "/offer", Some(json!({ "stun": stun, "client": client })))?;
+        if safari && value["client"] != "safari" {
+            let _ = direct_request("POST", "/cancel", Some(json!({})));
+            return Err("当前后台连接器不支持 iPhone 网页版，请安装包含新版连接器的完整 Windows 安装包。".into());
+        }
+        with_direct_qr(value)
     }).await
 }
 
